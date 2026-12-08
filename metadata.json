@@ -1,0 +1,8 @@
+{
+  "name": "Pathway Blueprint — VSL Funnel & Admin Dashboard",
+  "description": "ระบบ Single-Page VSL Funnel Landing Page นำเสนอข้อมูลโครงสร้างอาชีพเสริมเชิงการศึกษา พร้อมระบบติดตามวิดีโอ PDPA และแดชบอร์ดจัดการรายชื่อ (Admin CRM)",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
