@@ -25,11 +25,14 @@ interface AdminDashboardProps {
   leads: Lead[];
   pixelSettings: PixelSettings;
   trackingLogs: TrackingEventLog[];
+  adminEmail: string;
+  seeding: boolean;
   onUpdateLead: (
     id: string,
     patch: Partial<Pick<Lead, 'status' | 'notes'>>
   ) => void;
   onDeleteLead: (id: string) => void;
+  onSeedSampleLeads: () => void;
   onSavePixelSettings: (next: PixelSettings) => void;
   onFireTestEvent: (eventName: string) => void;
   onClearLogs: () => void;
@@ -57,8 +60,11 @@ export function AdminDashboard({
   leads,
   pixelSettings,
   trackingLogs,
+  adminEmail,
+  seeding,
   onUpdateLead,
   onDeleteLead,
+  onSeedSampleLeads,
   onSavePixelSettings,
   onFireTestEvent,
   onClearLogs,
@@ -108,6 +114,11 @@ export function AdminDashboard({
         </nav>
 
         <div className="p-3 border-t border-slate-800 space-y-1">
+          {adminEmail && (
+            <p className="px-3.5 py-1 text-[11px] font-mono text-slate-400 truncate">
+              {adminEmail}
+            </p>
+          )}
           <button
             type="button"
             onClick={onBackToLanding}
@@ -194,6 +205,8 @@ export function AdminDashboard({
               leads={leads}
               onUpdateLead={onUpdateLead}
               onDeleteLead={onDeleteLead}
+              onSeedSampleLeads={onSeedSampleLeads}
+              seeding={seeding}
               onNotify={onNotify}
             />
           )}

@@ -15,11 +15,13 @@ declare global {
   }
 }
 
-type LogListener = (logs: TrackingEventLog[]) => void;
-const listeners = new Set<LogListener>();
-
 const STANDARD_META_EVENTS = new Set(['PageView', 'ViewContent', 'Lead']);
-const STANDARD_TIKTOK_EVENTS = new Set(['PageView', 'ViewContent', 'SubmitForm', 'Lead']);
+const STANDARD_TIKTOK_EVENTS = new Set([
+  'PageView',
+  'ViewContent',
+  'SubmitForm',
+  'Lead',
+]);
 
 export function parseUTMParams(): UTMParams {
   try {
@@ -38,18 +40,11 @@ export function parseUTMParams(): UTMParams {
   }
 }
 
-export function subscribeTrackingLogs(listener: LogListener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function notifyListeners(logs: TrackingEventLog[]): void {
-  listeners.forEach((fn) => fn(logs));
-}
-
-function injectCustomSnippet(container: HTMLElement, attrKey: string, htmlSnippet: string): void {
+function injectCustomSnippet(
+  container: HTMLElement,
+  attrKey: string,
+  htmlSnippet: string
+): void {
   const existing = container.querySelectorAll(`[data-pb-custom="${attrKey}"]`);
   existing.forEach((node) => node.remove());
 
@@ -140,18 +135,21 @@ export function initTrackingScripts(settings: PixelSettings): void {
   injectCustomSnippet(document.body, 'body', settings.customBodyScript);
 }
 
-export function trackEvent(
+export async function trackEvent(
   eventName: string,
-  payload: Record<string, string | number | boolean> = {}
-): TrackingEventLog {
-  const settings = dataService.getPixelSettings();
+  payload: Record<string, string | number | boolean> = {},
+  activeSettings?: PixelSettings
+): Promise<TrackingEventLog> {
+  const settings = activeSettings ?? dataService.getCachedPixelSettings();
   const dispatchedPlatforms: string[] = [];
 
   if (settings.metaPixelEnabled && settings.metaPixelId.trim()) {
     dispatchedPlatforms.push(`Meta (${settings.metaPixelId.trim()})`);
     try {
       if (window.fbq) {
-        const method = STANDARD_META_EVENTS.has(eventName) ? 'track' : 'trackCustom';
+        const method = STANDARD_META_EVENTS.has(eventName)
+          ? 'track'
+          : 'trackCustom';
         window.fbq(method, eventName, payload);
       }
     } catch {
@@ -187,20 +185,10 @@ export function trackEvent(
   }
 
   if (dispatchedPlatforms.length === 0) {
-    dispatchedPlatforms.push('Local Recorder (ยังไม่ได้เปิด Pixel)');
+    dispatchedPlatforms.push('Firestore Recorder (ยังไม่ได้เปิด Pixel)');
   }
 
-  const logEntry: TrackingEventLog = {
-    id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
-    eventName,
-    platforms: dispatchedPlatforms,
-    payload,
-  };
-
-  const updatedLogs = dataService.appendTrackingLog(logEntry);
-  notifyListeners(updatedLogs);
-  return logEntry;
+  return dataService.appendTrackingLog(eventName, dispatchedPlatforms, payload);
 }
 
 export function validateThaiPhone(rawPhone: string): {
@@ -211,7 +199,12 @@ export function validateThaiPhone(rawPhone: string): {
 } {
   const digits = rawPhone.replace(/[\s\-()]/g, '');
   if (!digits) {
-    return { valid: false, cleaned: '', formatted: '', error: 'กรุณากรอกเบอร์โทรศัพท์' };
+    return {
+      valid: false,
+      cleaned: '',
+      formatted: '',
+      error: 'กรุณากรอกเบอร์โทรศัพท์',
+    };
   }
   if (!/^\d+$/.test(digits)) {
     return {
@@ -222,9 +215,7 @@ export function validateThaiPhone(rawPhone: string): {
     };
   }
 
-  // Mobile 10 digits: 06, 08, 09
   const isMobile = /^(06|08|09)\d{8}$/.test(digits);
-  // Landline 9 digits: 02, 03, 04, 05, 07
   const isLandline = /^(02|03|04|05|07)\d{7}$/.test(digits);
 
   if (isMobile) {
@@ -236,10 +227,9 @@ export function validateThaiPhone(rawPhone: string): {
   }
 
   if (isLandline) {
-    const formatted =
-      digits.startsWith('02')
-        ? `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`
-        : `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+    const formatted = digits.startsWith('02')
+      ? `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`
+      : `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
     return {
       valid: true,
       cleaned: digits,
@@ -251,6 +241,7 @@ export function validateThaiPhone(rawPhone: string): {
     valid: false,
     cleaned: digits,
     formatted: rawPhone,
-    error: 'รูปแบบเบอร์โทรไทยไม่ถูกต้อง (มือถือ 10 หลักขึ้นต้น 06/08/09 หรือเบอร์บ้าน 9 หลักขึ้นต้น 02-07)',
+    error:
+      'รูปแบบเบอร์โทรไทยไม่ถูกต้อง (มือถือ 10 หลักขึ้นต้น 06/08/09 หรือเบอร์บ้าน 9 หลักขึ้นต้น 02-07)',
   };
 }

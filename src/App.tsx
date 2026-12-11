@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CMSContent,
   Lead,
@@ -7,13 +8,14 @@ import {
   TrackingEventLog,
   UTMParams,
 } from './types/funnel';
+import { auth, checkIsAdminUser } from './firebase';
 import { dataService } from './services/dataService';
 import {
   initTrackingScripts,
   parseUTMParams,
-  subscribeTrackingLogs,
   trackEvent,
 } from './services/trackingService';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './components/LandingPage';
 import { LegalModals, LegalModalType } from './components/LegalModals';
 import { ToastContainer } from './components/ToastContainer';
@@ -22,20 +24,21 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 
 type AppView = 'landing' | 'admin';
 
-export default function App() {
+function FunnelAppContent() {
   const [view, setView] = useState<AppView>('landing');
-  const [isAdminAuth, setIsAdminAuth] = useState<boolean>(() =>
-    dataService.isAdminAuthenticated()
-  );
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
-  const [cms, setCms] = useState<CMSContent>(() => dataService.getCMSContent());
-  const [leads, setLeads] = useState<Lead[]>(() => dataService.getLeads());
+  const [cms, setCms] = useState<CMSContent>(() =>
+    dataService.getCachedCMSContent()
+  );
   const [pixelSettings, setPixelSettings] = useState<PixelSettings>(() =>
-    dataService.getPixelSettings()
+    dataService.getCachedPixelSettings()
   );
-  const [trackingLogs, setTrackingLogs] = useState<TrackingEventLog[]>(() =>
-    dataService.getTrackingLogs()
-  );
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [trackingLogs, setTrackingLogs] = useState<TrackingEventLog[]>([]);
+  const [seeding, setSeeding] = useState(false);
 
   const [utmParams] = useState<UTMParams>(() => parseUTMParams());
   const [watchPercent, setWatchPercent] = useState<number>(0);
@@ -64,128 +67,263 @@ export default function App() {
     document.title = `${cms.brandName} — แนวทางวางโครงสร้างอาชีพเสริมอย่างเป็นระบบ`;
   }, [cms.brandName]);
 
-  // Subscribe to real-time tracking logs
+  // Auth Readiness Gate (Firebase Auth onAuthStateChanged)
   useEffect(() => {
-    return subscribeTrackingLogs((nextLogs) => {
-      setTrackingLogs(nextLogs);
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      if (nextUser) {
+        const verifiedAdmin = await checkIsAdminUser(nextUser);
+        setIsAdmin(verifiedAdmin);
+      } else {
+        setIsAdmin(false);
+      }
+      setAuthReady(true);
     });
+    return unsubscribe;
   }, []);
 
-  // Initialize tracking pixels and fire initial PageView once
+  // Load public CMS & Pixel settings from Firestore on initial boot
   useEffect(() => {
-    initTrackingScripts(pixelSettings);
-    if (!pageViewFiredRef.current) {
-      pageViewFiredRef.current = true;
-      trackEvent('PageView', {
-        utm_source: utmParams.utm_source,
-        utm_medium: utmParams.utm_medium,
-        utm_campaign: utmParams.utm_campaign,
-      });
+    let active = true;
+    async function loadPublicSettings() {
+      try {
+        const [remoteCms, remotePixels] = await Promise.all([
+          dataService.fetchCMSContent(),
+          dataService.fetchPixelSettings(),
+        ]);
+        if (!active) return;
+        setCms(remoteCms);
+        setPixelSettings(remotePixels);
+        initTrackingScripts(remotePixels);
+
+        if (!pageViewFiredRef.current) {
+          pageViewFiredRef.current = true;
+          void trackEvent(
+            'PageView',
+            {
+              utm_source: utmParams.utm_source,
+              utm_medium: utmParams.utm_medium,
+              utm_campaign: utmParams.utm_campaign,
+            },
+            remotePixels
+          );
+        }
+      } catch {
+        // Keep cached defaults and still fire PageView once
+        if (!active) return;
+        initTrackingScripts(pixelSettings);
+        if (!pageViewFiredRef.current) {
+          pageViewFiredRef.current = true;
+          void trackEvent('PageView', {
+            utm_source: utmParams.utm_source,
+            utm_medium: utmParams.utm_medium,
+            utm_campaign: utmParams.utm_campaign,
+          });
+        }
+      }
     }
+    void loadPublicSettings();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Attach real-time Firestore listeners ONLY when auth is ready and user is a verified Admin
+  const adminUid = user?.uid ?? '';
+  useEffect(() => {
+    if (!authReady || !adminUid || !isAdmin) {
+      setLeads([]);
+      setTrackingLogs([]);
+      return;
+    }
+
+    const unsubLeads = dataService.subscribeLeads(
+      (items) => setLeads(items),
+      () =>
+        pushToast(
+          'error',
+          'โหลดรายชื่อไม่สำเร็จ',
+          'กรุณาตรวจสอบสิทธิ์ผู้ดูแลระบบหรือการเชื่อมต่ออินเทอร์เน็ต'
+        )
+    );
+
+    const unsubLogs = dataService.subscribeTrackingLogs(
+      (items) => setTrackingLogs(items),
+      () =>
+        pushToast(
+          'error',
+          'โหลดบันทึก Event ไม่สำเร็จ',
+          'กรุณาลองรีโหลดหน้าเว็บอีกครั้ง'
+        )
+    );
+
+    return () => {
+      unsubLeads();
+      unsubLogs();
+    };
+  }, [authReady, adminUid, isAdmin, pushToast]);
+
   const handleTrackEvent = useCallback(
     (eventName: string, payload: Record<string, string | number | boolean>) => {
-      trackEvent(eventName, payload);
+      void trackEvent(eventName, payload, pixelSettings);
     },
-    []
+    [pixelSettings]
   );
 
   const handleSubmitLead = useCallback(
-    (payload: Omit<Lead, 'id' | 'createdAt' | 'status' | 'notes'>): Lead => {
-      const created = dataService.addLead(payload);
-      setLeads(dataService.getLeads());
-      trackEvent('Lead', {
-        utm_source: created.utm_source,
-        utm_medium: created.utm_medium,
-        utm_campaign: created.utm_campaign,
-        watch_percent: created.watchPercent,
-        contact_slot: created.contactSlot,
-      });
+    async (
+      payload: Omit<Lead, 'id' | 'createdAt' | 'status' | 'notes'>
+    ): Promise<Lead> => {
+      const created = await dataService.addLead(payload);
+      void trackEvent(
+        'Lead',
+        {
+          utm_source: created.utm_source,
+          utm_medium: created.utm_medium,
+          utm_campaign: created.utm_campaign,
+          watch_percent: created.watchPercent,
+          contact_slot: created.contactSlot,
+        },
+        pixelSettings
+      );
       pushToast(
         'success',
         'ลงทะเบียนสำเร็จ',
-        'บันทึกข้อมูลและส่งสัญญาณ Conversion (Lead) เรียบร้อยแล้ว'
+        'บันทึกข้อมูลลง Firebase Firestore และส่งสัญญาณ Lead เรียบร้อยแล้ว'
       );
       return created;
     },
-    [pushToast]
+    [pixelSettings, pushToast]
   );
 
   const handleUpdateLead = useCallback(
     (id: string, patch: Partial<Pick<Lead, 'status' | 'notes'>>) => {
-      const updated = dataService.updateLead(id, patch);
-      setLeads(updated);
+      void dataService.updateLead(id, patch).catch(() => {
+        pushToast(
+          'error',
+          'บันทึกการแก้ไขไม่สำเร็จ',
+          'ไม่สามารถอัปเดตข้อมูลบน Firestore ได้ กรุณาลองใหม่'
+        );
+      });
     },
-    []
+    [pushToast]
   );
 
-  const handleDeleteLead = useCallback((id: string) => {
-    const updated = dataService.deleteLead(id);
-    setLeads(updated);
-  }, []);
+  const handleDeleteLead = useCallback(
+    (id: string) => {
+      void dataService.deleteLead(id).catch(() => {
+        pushToast(
+          'error',
+          'ลบรายชื่อไม่สำเร็จ',
+          'ไม่สามารถลบข้อมูลบน Firestore ได้ กรุณาลองใหม่'
+        );
+      });
+    },
+    [pushToast]
+  );
 
-  const handleSavePixelSettings = useCallback(
-    (next: PixelSettings) => {
-      const saved = dataService.savePixelSettings(next);
-      setPixelSettings(saved);
-      initTrackingScripts(saved);
+  const handleSeedSampleLeads = useCallback(async () => {
+    if (seeding) return;
+    setSeeding(true);
+    try {
+      await dataService.seedSampleLeads();
       pushToast(
         'success',
-        'บันทึกการตั้งค่า Pixel แล้ว',
-        'อัปเดตสคริปต์และสถานะการยิง Event เรียบร้อย'
+        'เพิ่มข้อมูลตัวอย่างแล้ว',
+        'บันทึกข้อมูลตัวอย่าง 6 รายการลง Firestore เรียบร้อย'
       );
+    } catch {
+      pushToast(
+        'error',
+        'เพิ่มข้อมูลตัวอย่างไม่สำเร็จ',
+        'กรุณาตรวจสอบสิทธิ์ผู้ดูแลหรือการเชื่อมต่ออินเทอร์เน็ต'
+      );
+    } finally {
+      setSeeding(false);
+    }
+  }, [seeding, pushToast]);
+
+  const handleSavePixelSettings = useCallback(
+    async (next: PixelSettings) => {
+      try {
+        const saved = await dataService.savePixelSettings(next);
+        setPixelSettings(saved);
+        initTrackingScripts(saved);
+        pushToast(
+          'success',
+          'บันทึกการตั้งค่า Pixel ลง Firestore แล้ว',
+          'อัปเดตสคริปต์และสถานะการยิง Event ให้ผู้เข้าชมทุกคนเรียบร้อย'
+        );
+      } catch {
+        pushToast(
+          'error',
+          'บันทึกการตั้งค่าไม่สำเร็จ',
+          'กรุณาตรวจสอบข้อมูลและลองใหม่อีกครั้ง'
+        );
+      }
     },
     [pushToast]
   );
 
   const handleFireTestEvent = useCallback(
     (eventName: string) => {
-      trackEvent(eventName, { source: 'admin_test_trigger' });
+      void trackEvent(
+        eventName,
+        { source: 'admin_test_trigger' },
+        pixelSettings
+      );
       pushToast(
         'info',
         `ทดสอบยิง Event: ${eventName}`,
-        'บันทึกในรายการ Event ล่าสุดเรียบร้อย'
+        'บันทึกลง Firebase Firestore และรายการ Event ล่าสุดเรียบร้อย'
       );
     },
-    [pushToast]
+    [pixelSettings, pushToast]
   );
 
-  const handleClearLogs = useCallback(() => {
-    const cleared = dataService.clearTrackingLogs();
-    setTrackingLogs(cleared);
-    pushToast('info', 'ล้างประวัติการยิง Event แล้ว');
-  }, [pushToast]);
+  const handleClearLogs = useCallback(async () => {
+    try {
+      await dataService.clearTrackingLogs(trackingLogs.map((l) => l.id));
+      pushToast('info', 'ล้างประวัติการยิง Event บน Firestore แล้ว');
+    } catch {
+      pushToast('error', 'ล้างประวัติไม่สำเร็จ');
+    }
+  }, [trackingLogs, pushToast]);
 
   const handleSaveCms = useCallback(
-    (next: CMSContent) => {
-      const saved = dataService.saveCMSContent(next);
-      setCms(saved);
-      pushToast(
-        'success',
-        'บันทึกเนื้อหาหน้าเว็บแล้ว',
-        'การเปลี่ยนแปลงแสดงผลบนหน้า Landing Page ทันที'
-      );
+    async (next: CMSContent) => {
+      try {
+        const saved = await dataService.saveCMSContent(next);
+        setCms(saved);
+        pushToast(
+          'success',
+          'บันทึกเนื้อหาหน้าเว็บลง Firestore แล้ว',
+          'ผู้เข้าชมทุกคนจะเห็นเนื้อหาใหม่ทันที'
+        );
+      } catch {
+        pushToast(
+          'error',
+          'บันทึกเนื้อหาไม่สำเร็จ',
+          'กรุณาตรวจสอบความยาวข้อความและลองใหม่อีกครั้ง'
+        );
+      }
     },
     [pushToast]
   );
 
-  const handleResetCms = useCallback(() => {
-    const reset = dataService.resetCMSContent();
-    setCms(reset);
-    pushToast('info', 'คืนค่าเนื้อหาเริ่มต้นแล้ว');
+  const handleResetCms = useCallback(async () => {
+    try {
+      const reset = await dataService.resetCMSContent();
+      setCms(reset);
+      pushToast('info', 'คืนค่าเนื้อหาเริ่มต้นบน Firestore แล้ว');
+    } catch {
+      pushToast('error', 'คืนค่าเนื้อหาเริ่มต้นไม่สำเร็จ');
+    }
   }, [pushToast]);
 
-  const handleAdminLoginSuccess = useCallback(() => {
-    dataService.setAdminAuthenticated(true);
-    setIsAdminAuth(true);
-    pushToast('success', 'เข้าสู่ระบบหลังบ้านสำเร็จ');
-  }, [pushToast]);
-
-  const handleAdminLogout = useCallback(() => {
-    dataService.setAdminAuthenticated(false);
-    setIsAdminAuth(false);
+  const handleAdminLogout = useCallback(async () => {
+    await signOut(auth);
     setView('landing');
     pushToast('info', 'ออกจากระบบหลังบ้านแล้ว');
   }, [pushToast]);
@@ -203,10 +341,12 @@ export default function App() {
           onOpenLegalModal={setLegalModal}
           onOpenAdmin={() => setView('admin')}
         />
-      ) : !isAdminAuth ? (
+      ) : !authReady || !user || !isAdmin ? (
         <AdminLogin
           brandName={cms.brandName}
-          onLoginSuccess={handleAdminLoginSuccess}
+          authReady={authReady}
+          user={user}
+          isAdmin={isAdmin}
           onBackToLanding={() => setView('landing')}
         />
       ) : (
@@ -215,8 +355,11 @@ export default function App() {
           leads={leads}
           pixelSettings={pixelSettings}
           trackingLogs={trackingLogs}
+          adminEmail={user.email ?? ''}
+          seeding={seeding}
           onUpdateLead={handleUpdateLead}
           onDeleteLead={handleDeleteLead}
+          onSeedSampleLeads={handleSeedSampleLeads}
           onSavePixelSettings={handleSavePixelSettings}
           onFireTestEvent={handleFireTestEvent}
           onClearLogs={handleClearLogs}
@@ -237,5 +380,13 @@ export default function App() {
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <FunnelAppContent />
+    </ErrorBoundary>
   );
 }

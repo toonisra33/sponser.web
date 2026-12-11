@@ -17,6 +17,8 @@ interface LeadsTabProps {
     patch: Partial<Pick<Lead, 'status' | 'notes'>>
   ) => void;
   onDeleteLead: (id: string) => void;
+  onSeedSampleLeads?: () => void;
+  seeding?: boolean;
   onNotify: (type: 'success' | 'info' | 'error', title: string, message?: string) => void;
 }
 
@@ -48,6 +50,8 @@ export function LeadsTab({
   leads,
   onUpdateLead,
   onDeleteLead,
+  onSeedSampleLeads,
+  seeding = false,
   onNotify,
 }: LeadsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -209,13 +213,31 @@ export function LeadsTab({
       {/* Table Container */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {filteredLeads.length === 0 ? (
-          <div className="py-16 px-4 text-center space-y-2">
+          <div className="py-16 px-4 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-800">
-              ไม่พบรายชื่อที่ตรงกับเงื่อนไขการค้นหา
+              {leads.length === 0
+                ? 'ยังไม่มีรายชื่อผู้ลงทะเบียนในฐานข้อมูล Firebase'
+                : 'ไม่พบรายชื่อที่ตรงกับเงื่อนไขการค้นหา'}
             </p>
-            <p className="text-xs text-slate-500">
-              ลองเปลี่ยนคำค้นหาหรือปรับตัวกรองสถานะและช่วงเวลา
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {leads.length === 0
+                ? 'เมื่อมีผู้เข้าชมกรอกแบบฟอร์มบนหน้า Landing Page รายชื่อจะแสดงที่นี่แบบเรียลไทม์ หรือคุณสามารถเติมข้อมูลตัวอย่างเพื่อทดสอบระบบได้'
+                : 'ลองเปลี่ยนคำค้นหาหรือปรับตัวกรองสถานะและช่วงเวลา'}
             </p>
+            {leads.length === 0 && onSeedSampleLeads && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={onSeedSampleLeads}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  {seeding
+                    ? 'กำลังเพิ่มข้อมูลตัวอย่าง...'
+                    : 'เพิ่มข้อมูลตัวอย่าง 6 รายการลง Firestore'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -326,6 +348,7 @@ export function LeadsTab({
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
+                            maxLength={1000}
                             value={currentNote}
                             onChange={(e) =>
                               setDraftNotes((prev) => ({

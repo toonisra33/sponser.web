@@ -16,7 +16,7 @@ interface RegistrationFormProps {
   watchPercent: number;
   onSubmitLead: (
     payload: Omit<Lead, 'id' | 'createdAt' | 'status' | 'notes'>
-  ) => Lead;
+  ) => Promise<Lead>;
   onOpenPrivacy: () => void;
 }
 
@@ -25,6 +25,7 @@ interface FormErrors {
   phone?: string;
   lineOrEmail?: string;
   pdpaAccepted?: string;
+  submit?: string;
 }
 
 export function RegistrationForm({
@@ -40,14 +41,19 @@ export function RegistrationForm({
   const [contactSlot, setContactSlot] = useState<ContactSlot>(CONTACT_SLOTS[2]);
   const [pdpaAccepted, setPdpaAccepted] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [submitting, setSubmitting] = useState(false);
   const [submittedLead, setSubmittedLead] = useState<Lead | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+
     const nextErrors: FormErrors = {};
 
     if (!fullName.trim() || fullName.trim().length < 2) {
-      nextErrors.fullName = 'กรุณากรอกชื่อ-นามสกุลของคุณ';
+      nextErrors.fullName = 'กรุณากรอกชื่อ-นามสกุลของคุณ (อย่างน้อย 2 ตัวอักษร)';
+    } else if (fullName.trim().length > 120) {
+      nextErrors.fullName = 'ชื่อ-นามสกุลต้องไม่เกิน 120 ตัวอักษร';
     }
 
     const phoneResult = validateThaiPhone(phone);
@@ -55,8 +61,10 @@ export function RegistrationForm({
       nextErrors.phone = phoneResult.error;
     }
 
-    if (!lineOrEmail.trim()) {
+    if (!lineOrEmail.trim() || lineOrEmail.trim().length < 2) {
       nextErrors.lineOrEmail = 'กรุณากรอก Line ID หรืออีเมลสำหรับติดต่อ';
+    } else if (lineOrEmail.trim().length > 160) {
+      nextErrors.lineOrEmail = 'Line ID หรืออีเมลต้องไม่เกิน 160 ตัวอักษร';
     }
 
     if (!pdpaAccepted) {
@@ -70,19 +78,28 @@ export function RegistrationForm({
     }
 
     setErrors({});
-    const saved = onSubmitLead({
-      fullName: fullName.trim(),
-      phone: phoneResult.formatted,
-      lineOrEmail: lineOrEmail.trim(),
-      contactSlot,
-      pdpaAccepted: true,
-      utm_source: utmParams.utm_source,
-      utm_medium: utmParams.utm_medium,
-      utm_campaign: utmParams.utm_campaign,
-      watchPercent,
-    });
-
-    setSubmittedLead(saved);
+    setSubmitting(true);
+    try {
+      const saved = await onSubmitLead({
+        fullName: fullName.trim(),
+        phone: phoneResult.formatted,
+        lineOrEmail: lineOrEmail.trim(),
+        contactSlot,
+        pdpaAccepted: true,
+        utm_source: utmParams.utm_source,
+        utm_medium: utmParams.utm_medium,
+        utm_campaign: utmParams.utm_campaign,
+        watchPercent,
+      });
+      setSubmittedLead(saved);
+    } catch {
+      setErrors({
+        submit:
+          'ไม่สามารถบันทึกข้อมูลลงฐานข้อมูลได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -327,13 +344,27 @@ export function RegistrationForm({
             )}
           </div>
 
+          {errors.submit && (
+            <div
+              role="alert"
+              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 leading-relaxed"
+            >
+              {errors.submit}
+            </div>
+          )}
+
           {/* Submit */}
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-teal-600 hover:bg-teal-700 text-white text-base font-semibold rounded-xl shadow-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 cursor-pointer"
+            disabled={submitting}
+            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-base font-semibold rounded-xl shadow-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 cursor-pointer"
           >
-            <span>ส่งข้อมูลเพื่อนัดหมายรับรายละเอียด</span>
-            <ArrowRight className="w-4 h-4 shrink-0" />
+            <span>
+              {submitting
+                ? 'กำลังบันทึกข้อมูลลงระบบ...'
+                : 'ส่งข้อมูลเพื่อนัดหมายรับรายละเอียด'}
+            </span>
+            {!submitting && <ArrowRight className="w-4 h-4 shrink-0" />}
           </button>
 
           <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500 text-center">

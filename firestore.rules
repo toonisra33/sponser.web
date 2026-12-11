@@ -1,0 +1,411 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net — default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'toonisra33@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap & Bounded Sizes)
+    // ---------------------------------------------------------
+    function isValidContactSlot(slot) {
+      return slot in [
+        'เช้า 09:00-12:00',
+        'บ่าย 13:00-17:00',
+        'เย็น 17:00-20:00',
+        'เสาร์-อาทิตย์'
+      ];
+    }
+
+    function isValidLeadStatus(status) {
+      return status in [
+        'ใหม่',
+        'ติดต่อแล้ว',
+        'สนใจ',
+        'นัดหมายแล้ว',
+        'ปิดการขาย'
+      ];
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'createdAt',
+          'updatedAt',
+          'fullName',
+          'phone',
+          'lineOrEmail',
+          'contactSlot',
+          'pdpaAccepted',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'watchPercent',
+          'status',
+          'notes'
+        ])
+        && data.keys().hasOnly([
+          'createdAt',
+          'updatedAt',
+          'fullName',
+          'phone',
+          'lineOrEmail',
+          'contactSlot',
+          'pdpaAccepted',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'watchPercent',
+          'status',
+          'notes'
+        ])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.phone is string
+        && data.phone.size() >= 9
+        && data.phone.size() <= 20
+        && data.phone.matches('^[0-9\\-]{9,20}$')
+        && data.lineOrEmail is string
+        && data.lineOrEmail.size() >= 2
+        && data.lineOrEmail.size() <= 160
+        && data.contactSlot is string
+        && data.contactSlot.size() <= 40
+        && isValidContactSlot(data.contactSlot)
+        && data.pdpaAccepted is bool
+        && data.pdpaAccepted == true
+        && data.utm_source is string
+        && data.utm_source.size() <= 100
+        && data.utm_medium is string
+        && data.utm_medium.size() <= 100
+        && data.utm_campaign is string
+        && data.utm_campaign.size() <= 150
+        && data.watchPercent is number
+        && data.watchPercent >= 0
+        && data.watchPercent <= 100
+        && data.status is string
+        && data.status.size() <= 40
+        && isValidLeadStatus(data.status)
+        && data.notes is string
+        && data.notes.size() <= 1000;
+    }
+
+    function isValidTakeawayItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'title', 'description'])
+        && item.keys().hasOnly(['id', 'title', 'description'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 32
+        && item.title is string && item.title.size() <= 160
+        && item.description is string && item.description.size() <= 500;
+    }
+
+    function isValidContactInfo(info) {
+      return info is map
+        && info.keys().hasAll(['businessName', 'operatorName', 'email', 'phone', 'address'])
+        && info.keys().hasOnly(['businessName', 'operatorName', 'email', 'phone', 'address'])
+        && info.businessName is string && info.businessName.size() <= 160
+        && info.operatorName is string && info.operatorName.size() <= 160
+        && info.email is string && info.email.size() <= 160
+        && info.phone is string && info.phone.size() <= 40
+        && info.address is string && info.address.size() <= 500;
+    }
+
+    function isValidCMSSettings(data) {
+      return data.keys().hasAll([
+          'brandName',
+          'heroEyebrow',
+          'heroHeadline',
+          'heroSubheadline',
+          'videoType',
+          'videoUrl',
+          'videoDurationMinutes',
+          'takeaways',
+          'thankYouTitle',
+          'thankYouMessage',
+          'lineOaButtonText',
+          'lineOaUrl',
+          'contactInfo',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandName',
+          'heroEyebrow',
+          'heroHeadline',
+          'heroSubheadline',
+          'videoType',
+          'videoUrl',
+          'videoDurationMinutes',
+          'takeaways',
+          'thankYouTitle',
+          'thankYouMessage',
+          'lineOaButtonText',
+          'lineOaUrl',
+          'contactInfo',
+          'updatedAt'
+        ])
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 100
+        && data.heroEyebrow is string && data.heroEyebrow.size() <= 160
+        && data.heroHeadline is string && data.heroHeadline.size() >= 1 && data.heroHeadline.size() <= 240
+        && data.heroSubheadline is string && data.heroSubheadline.size() <= 600
+        && data.videoType is string && data.videoType.size() <= 20
+        && data.videoType in ['demo', 'youtube', 'vimeo', 'mp4']
+        && data.videoUrl is string && data.videoUrl.size() <= 500
+        && data.videoDurationMinutes is number
+        && data.videoDurationMinutes >= 1
+        && data.videoDurationMinutes <= 180
+        && data.takeaways is list
+        && data.takeaways.size() == 4
+        && isValidTakeawayItem(data.takeaways[0])
+        && isValidTakeawayItem(data.takeaways[1])
+        && isValidTakeawayItem(data.takeaways[2])
+        && isValidTakeawayItem(data.takeaways[3])
+        && data.thankYouTitle is string && data.thankYouTitle.size() <= 200
+        && data.thankYouMessage is string && data.thankYouMessage.size() <= 600
+        && data.lineOaButtonText is string && data.lineOaButtonText.size() <= 120
+        && data.lineOaUrl is string && data.lineOaUrl.size() <= 500
+        && isValidContactInfo(data.contactInfo)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPixelSettings(data) {
+      return data.keys().hasAll([
+          'metaPixelEnabled',
+          'metaPixelId',
+          'tiktokPixelEnabled',
+          'tiktokPixelId',
+          'ga4Enabled',
+          'ga4MeasurementId',
+          'customHeadScript',
+          'customBodyScript',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'metaPixelEnabled',
+          'metaPixelId',
+          'tiktokPixelEnabled',
+          'tiktokPixelId',
+          'ga4Enabled',
+          'ga4MeasurementId',
+          'customHeadScript',
+          'customBodyScript',
+          'updatedAt'
+        ])
+        && data.metaPixelEnabled is bool
+        && data.metaPixelId is string && data.metaPixelId.size() <= 64
+        && data.tiktokPixelEnabled is bool
+        && data.tiktokPixelId is string && data.tiktokPixelId.size() <= 64
+        && data.ga4Enabled is bool
+        && data.ga4MeasurementId is string && data.ga4MeasurementId.size() <= 64
+        && data.customHeadScript is string && data.customHeadScript.size() <= 4000
+        && data.customBodyScript is string && data.customBodyScript.size() <= 4000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettingsDoc(settingId, data) {
+      return (settingId == 'cms' && isValidCMSSettings(data))
+        || (settingId == 'pixels' && isValidPixelSettings(data));
+    }
+
+    function isValidTrackingEvent(data) {
+      return data.keys().hasAll(['timestamp', 'eventName', 'platforms', 'payload'])
+        && data.keys().hasOnly(['timestamp', 'eventName', 'platforms', 'payload'])
+        && data.timestamp is timestamp
+        && data.eventName is string
+        && data.eventName.size() >= 1
+        && data.eventName.size() <= 64
+        && data.eventName.matches('^[a-zA-Z0-9_%\\-]+$')
+        && data.platforms is list
+        && data.platforms.size() >= 1
+        && data.platforms.size() <= 5
+        && data.platforms[0] is string && data.platforms[0].size() <= 100
+        && (data.platforms.size() < 2 || (data.platforms[1] is string && data.platforms[1].size() <= 100))
+        && (data.platforms.size() < 3 || (data.platforms[2] is string && data.platforms[2].size() <= 100))
+        && (data.platforms.size() < 4 || (data.platforms[3] is string && data.platforms[3].size() <= 100))
+        && (data.platforms.size() < 5 || (data.platforms[4] is string && data.platforms[4].size() <= 100))
+        && data.payload is map
+        && data.payload.keys().size() <= 10;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role is string && data.role.size() <= 20 && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /leads/{leadId}
+    // Public visitors may only create validated leads; PII read/update/delete strictly Admin-only.
+    // ---------------------------------------------------------
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().status == 'ใหม่' && incoming().notes == '')
+          || isAdmin()
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().fullName == existing().fullName
+        && incoming().phone == existing().phone
+        && incoming().lineOrEmail == existing().lineOrEmail
+        && incoming().contactSlot == existing().contactSlot
+        && incoming().pdpaAccepted == existing().pdpaAccepted
+        && incoming().utm_source == existing().utm_source
+        && incoming().utm_medium == existing().utm_medium
+        && incoming().utm_campaign == existing().utm_campaign
+        && incoming().watchPercent == existing().watchPercent
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+        && isAdmin();
+
+      allow delete: if isValidId(leadId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /settings/{settingId}
+    // Single-document public read for 'cms' and 'pixels'; Admin-only writes; no list/delete.
+    // ---------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'cms' || settingId == 'pixels');
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(settingId)
+        && isValidSettingsDoc(settingId, incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(settingId)
+        && isValidSettingsDoc(settingId, incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'cms'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'brandName',
+              'heroEyebrow',
+              'heroHeadline',
+              'heroSubheadline',
+              'videoType',
+              'videoUrl',
+              'videoDurationMinutes',
+              'takeaways',
+              'thankYouTitle',
+              'thankYouMessage',
+              'lineOaButtonText',
+              'lineOaUrl',
+              'contactInfo',
+              'updatedAt'
+            ])
+          )
+          || (
+            settingId == 'pixels'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'metaPixelEnabled',
+              'metaPixelId',
+              'tiktokPixelEnabled',
+              'tiktokPixelId',
+              'ga4Enabled',
+              'ga4MeasurementId',
+              'customHeadScript',
+              'customBodyScript',
+              'updatedAt'
+            ])
+          )
+        )
+        && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /trackingEvents/{eventId}
+    // Append-only event log created on funnel actions; read/clear strictly Admin-only.
+    // ---------------------------------------------------------
+    match /trackingEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(eventId)
+        && isValidTrackingEvent(incoming())
+        && incoming().timestamp == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /admins/{uid}
+    // Strict Admin RBAC directory — prevents self-assignment.
+    // ---------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role'])
+        && isAdmin();
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+  }
+}

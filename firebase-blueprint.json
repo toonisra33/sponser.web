@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "Lead": {
+      "title": "Lead",
+      "description": "A visitor registration submitted from the VSL Funnel Landing Page containing contact details, UTM tracking, watch progress, and CRM follow-up status.",
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the lead was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the lead was last updated."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full name of the registrant."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 20,
+          "pattern": "^[0-9\\-]{9,20}$",
+          "description": "Validated Thai phone number."
+        },
+        "lineOrEmail": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Line ID or email address for follow-up."
+        },
+        "contactSlot": {
+          "type": "string",
+          "enum": [
+            "เช้า 09:00-12:00",
+            "บ่าย 13:00-17:00",
+            "เย็น 17:00-20:00",
+            "เสาร์-อาทิตย์"
+          ],
+          "description": "Preferred time slot for follow-up contact."
+        },
+        "pdpaAccepted": {
+          "type": "boolean",
+          "description": "Explicit PDPA consent flag (must be true)."
+        },
+        "utm_source": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Captured utm_source parameter."
+        },
+        "utm_medium": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Captured utm_medium parameter."
+        },
+        "utm_campaign": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Captured utm_campaign parameter."
+        },
+        "watchPercent": {
+          "type": "number",
+          "description": "Highest percentage of the VSL video watched (0-100)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ใหม่",
+            "ติดต่อแล้ว",
+            "สนใจ",
+            "นัดหมายแล้ว",
+            "ปิดการขาย"
+          ],
+          "description": "CRM pipeline status."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Internal admin follow-up notes."
+        }
+      },
+      "required": [
+        "createdAt",
+        "updatedAt",
+        "fullName",
+        "phone",
+        "lineOrEmail",
+        "contactSlot",
+        "pdpaAccepted",
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "watchPercent",
+        "status",
+        "notes"
+      ]
+    },
+    "CMSSettings": {
+      "title": "CMSSettings",
+      "description": "Public landing page copy, video configuration, key takeaways, Line OA CTA, and legal footer contact info managed by admins.",
+      "type": "object",
+      "properties": {
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "heroEyebrow": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "heroHeadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "heroSubheadline": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "videoType": {
+          "type": "string",
+          "enum": ["demo", "youtube", "vimeo", "mp4"]
+        },
+        "videoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "videoDurationMinutes": {
+          "type": "number"
+        },
+        "takeaways": {
+          "type": "array",
+          "description": "Fixed 4 educational key takeaway objects."
+        },
+        "thankYouTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "thankYouMessage": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "lineOaButtonText": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lineOaUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "contactInfo": {
+          "type": "object",
+          "description": "Legal contact info displayed in footer and PDPA modal."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "brandName",
+        "heroEyebrow",
+        "heroHeadline",
+        "heroSubheadline",
+        "videoType",
+        "videoUrl",
+        "videoDurationMinutes",
+        "takeaways",
+        "thankYouTitle",
+        "thankYouMessage",
+        "lineOaButtonText",
+        "lineOaUrl",
+        "contactInfo",
+        "updatedAt"
+      ]
+    },
+    "PixelSettings": {
+      "title": "PixelSettings",
+      "description": "Marketing pixel toggles, IDs, and custom head/body tracking snippets.",
+      "type": "object",
+      "properties": {
+        "metaPixelEnabled": { "type": "boolean" },
+        "metaPixelId": { "type": "string", "maxLength": 64 },
+        "tiktokPixelEnabled": { "type": "boolean" },
+        "tiktokPixelId": { "type": "string", "maxLength": 64 },
+        "ga4Enabled": { "type": "boolean" },
+        "ga4MeasurementId": { "type": "string", "maxLength": 64 },
+        "customHeadScript": { "type": "string", "maxLength": 4000 },
+        "customBodyScript": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "metaPixelEnabled",
+        "metaPixelId",
+        "tiktokPixelEnabled",
+        "tiktokPixelId",
+        "ga4Enabled",
+        "ga4MeasurementId",
+        "customHeadScript",
+        "customBodyScript",
+        "updatedAt"
+      ]
+    },
+    "TrackingEventLog": {
+      "title": "TrackingEventLog",
+      "description": "Append-only log of fired funnel tracking events (PageView, ViewContent, VideoProgress, Lead).",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "eventName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_%\\-]+$"
+        },
+        "platforms": {
+          "type": "array",
+          "description": "List of target platform labels (max 5 strings)."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Compact key-value metadata for the tracking event."
+        }
+      },
+      "required": ["timestamp", "eventName", "platforms", "payload"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin allowlist entry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Public lead registration submissions (create-only for public visitors; read/update/delete strictly restricted to verified admins)."
+    },
+    "/settings/cms": {
+      "schema": { "$ref": "#/entities/CMSSettings" },
+      "description": "Publicly readable landing page CMS content; writable only by verified admins."
+    },
+    "/settings/pixels": {
+      "schema": { "$ref": "#/entities/PixelSettings" },
+      "description": "Publicly readable pixel IDs and scripts needed to dispatch events; writable only by verified admins."
+    },
+    "/trackingEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TrackingEventLog" },
+      "description": "Append-only tracking event logs created by visitors and read/cleared only by verified admins."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role directory managed strictly by existing verified admins."
+    }
+  }
+}

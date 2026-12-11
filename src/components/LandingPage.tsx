@@ -15,7 +15,7 @@ interface LandingPageProps {
   ) => void;
   onSubmitLead: (
     payload: Omit<Lead, 'id' | 'createdAt' | 'status' | 'notes'>
-  ) => Lead;
+  ) => Promise<Lead>;
   onOpenLegalModal: (type: LegalModalType) => void;
   onOpenAdmin: () => void;
 }
